@@ -1,0 +1,33 @@
+# HypergraphAgent
+
+> HypergraphAgent is a local-first hypergraph data agent. Hypergraph data, classic algorithms, and HGNN models are exposed as engine tools over HTTP, MCP, and an agent runtime. Documentation only; no application API is hosted here.
+
+## English documentation
+
+- [HypergraphAgent documentation](https://hypergraphagent.github.io/markdown/en/overview.md): HypergraphAgent is a local-first hypergraph data agent: it represents hypergraphs as incidence matrices, gathers evidence with classic algorithms and HGNN models, and orchestrates analysis over HTTP, MCP, or an agent runtime.
+- [Quickstart](https://hypergraphagent.github.io/markdown/en/quickstart.md): Install HypergraphAgent with pip (no source checkout), start the engine in one terminal, and run the demo or Agent via .env.
+- [Architecture](https://hypergraphagent.github.io/markdown/en/architecture.md): agent_runtime and mcp_service each access the hypergraph engine over HTTP/EngineClient; the tool catalog is the single source of truth.
+- [Agent runtime](https://hypergraphagent.github.io/markdown/en/agent-runtime.md): Orchestrate tool calls with an OpenAI-compatible model gateway; native and text protocols are supported.
+- [Hyper Engine](https://hypergraphagent.github.io/markdown/en/hyper-engine.md): Incidence-matrix data model, classic algorithms, sessions and async jobs, FastAPI service.
+- [Hypergraph tools](https://hypergraphagent.github.io/markdown/en/tools.md): 25 tools in 9 groups; HTTP, MCP, and the agent share one catalog.
+- [Hypergraph learning](https://hypergraphagent.github.io/markdown/en/hypergraph-ml.md): HGNN-family models in pure numpy/scipy, plus three built-in labeled datasets.
+- [API reference](https://hypergraphagent.github.io/markdown/en/api.md): Engine HTTP conventions: auth, sessions, tool calls, and async jobs.
+- [Configuration](https://hypergraphagent.github.io/markdown/en/configuration.md): Common environment variables for the engine, agent, and MCP.
+- [Extending tools and operators](https://hypergraphagent.github.io/markdown/en/extending.md): Four steps to add a pure-compute tool, plus registering a new HGNN operator.
+- [Deployment](https://hypergraphagent.github.io/markdown/en/deployment.md): When exposing the engine, bind carefully, require an API key, and sit behind an HTTPS reverse proxy.
+- [Documentation changelog](https://hypergraphagent.github.io/markdown/en/changelog.md): Version notes for this documentation site.
+
+## 中文文档
+
+- [HypergraphAgent 技术文档](https://hypergraphagent.github.io/markdown/zh/overview.md): HypergraphAgent 是本地优先的超图数据智能体：用关联矩阵表示超图，通过经典算法与 HGNN 获取证据，经 HTTP / MCP / Agent 编排分析与解释。
+- [快速开始](https://hypergraphagent.github.io/markdown/zh/quickstart.md): 用 pip 安装 HypergraphAgent（无需源码），单终端后台启动引擎，并通过 .env 跑通演示或 Agent。
+- [架构说明](https://hypergraphagent.github.io/markdown/zh/architecture.md): agent_runtime 与 mcp_service 各自经 HTTP/EngineClient 访问超图引擎；工具目录为单一真相源。
+- [Agent 运行时](https://hypergraphagent.github.io/markdown/zh/agent-runtime.md): 用 OpenAI 兼容模型网关编排工具调用，支持 native 与 text 两种协议。
+- [超图引擎](https://hypergraphagent.github.io/markdown/zh/hyper-engine.md): 关联矩阵数据模型、经典算法、会话与异步作业、FastAPI 服务。
+- [超图工具](https://hypergraphagent.github.io/markdown/zh/tools.md): 25 个工具、9 个分组；HTTP、MCP 与 Agent 共用同一目录。
+- [超图学习](https://hypergraphagent.github.io/markdown/zh/hypergraph-ml.md): 纯 numpy/scipy 实现的 HGNN 家族，以及三个内置带标签数据集。
+- [API 参考](https://hypergraphagent.github.io/markdown/zh/api.md): 引擎 HTTP 约定：鉴权、会话、工具调用与异步作业。
+- [配置与环境变量](https://hypergraphagent.github.io/markdown/zh/configuration.md): 引擎、Agent 与 MCP 的常用环境变量。
+- [扩展工具与算子](https://hypergraphagent.github.io/markdown/zh/extending.md): 新增纯计算工具的四步流程，以及注册新的 HGNN 算子。
+- [部署](https://hypergraphagent.github.io/markdown/zh/deployment.md): 对外暴露时绑定地址、开启 API Key，并置于 HTTPS 反代之后。
+- [文档更新记录](https://hypergraphagent.github.io/markdown/zh/changelog.md): 本技术文档站的版本记录。

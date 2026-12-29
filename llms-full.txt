@@ -1,0 +1,722 @@
+# HypergraphAgent documentation
+
+HypergraphAgent is a local-first hypergraph data agent: it represents hypergraphs as incidence matrices, gathers evidence with classic algorithms and HGNN models, and orchestrates analysis over HTTP, MCP, or an agent runtime.
+
+## What is HypergraphAgent
+
+HypergraphAgent wraps hypergraph data, structure algorithms, and hypergraph neural networks (HGNN / HyperGCN / HNHN / UniGNN) as one engine toolset. Load an incidence-matrix hypergraph or a built-in dataset, then call tools in natural language or over HTTP/MCP for structure analysis, training, and inference.
+
+The product boundary is a local-first backend: file storage by default, one process to run the core path, no separate frontend or BFF, and no hard dependency on an external graph database. agent_runtime and mcp_service each call hyper_engine over HTTP via EngineClient.
+
+## Start here
+
+- [Quickstart](https://hypergraphagent.github.io/en/quickstart/): Install with pip, create .env, start the engine in one terminal, and run the demo or Agent (including Windows).
+- [Architecture](https://hypergraphagent.github.io/en/architecture/): Access paths, tool-catalog SSOT, and a request path.
+- [Hypergraph tools](https://hypergraphagent.github.io/en/tools/): 25 tools in 9 groups shared by HTTP, MCP, and the agent.
+- [Hypergraph learning](https://hypergraphagent.github.io/en/hypergraph-ml/): HGNN family, built-in datasets, training and inference jobs.
+- [API reference](https://hypergraphagent.github.io/en/api/): Sessions, tool calls, async jobs, and auth conventions.
+- [Configuration](https://hypergraphagent.github.io/en/configuration/): Common engine, agent, and MCP environment variables.
+- [Extending](https://hypergraphagent.github.io/en/extending/): Four steps to add a compute tool, plus registering an HGNN operator.
+- [Deployment](https://hypergraphagent.github.io/en/deployment/): API keys, reverse proxies, Docker Compose, and systemd.
+
+## Scope and boundaries
+
+- Good fit: natural-language or API-driven hypergraph analysis/training/inference; plugging hypergraph tools into MCP clients; a local or intranet explainable compute service.
+- Not a fit today: general property-graph / knowledge-graph platforms; multi-tenant production user systems; distributed training frameworks.
+
+## Three packages
+
+| Package | Role |
+| --- | --- |
+| hyper_engine (+ hyper_ml) | Data, classic algorithms, HGNN, FastAPI, sessions, and async jobs |
+| mcp_service | stdio MCP: dynamically registers the catalog and forwards via EngineClient |
+| agent_runtime | OpenAI-compatible model orchestration and tool bridge, also via EngineClient |
+
+> **Access paths**
+> agent_runtime and mcp_service each reach hyper_engine through EngineClient.
+
+## Key design decisions
+
+- Incidence COO: arbitrary hyperedge size; degrees, s-connectivity, and HGNN all operate on one H (ADR 0001).
+- Tool-catalog SSOT: name / description / inputSchema / category for 25 tools written once (ADR 0002).
+- Local-first with no BFF or frontend: one process and file storage cover the core path (ADR 0003).
+
+- [Architecture and ADR summaries](https://hypergraphagent.github.io/en/architecture/)
+- [Environment variable reference](https://hypergraphagent.github.io/en/configuration/)
+
+---
+
+# Quickstart
+
+Install HypergraphAgent with pip (no source checkout), start the engine in one terminal, and run the demo or Agent via .env.
+
+## Overview
+
+This quick start installs with pip; no source checkout is required. Linux, macOS, and WSL share one Bash/Zsh flow; Windows uses PowerShell. The engine runs in the background, and a .env in your working directory is loaded automatically by the engine, the demo, and the Agent—no per-window export / $env:.
+
+> **Version note**
+> hyper_engine init and the built-in hyper_engine demo ship in package releases that include these commands. If pip install --upgrade HypergraphAgent does not recognize them yet, the newer release has not been published to PyPI.
+
+## Requirements
+
+- Python 3.10+ (development often uses 3.11)
+- Linux / macOS / WSL, or native Windows (PowerShell)
+- Docker is optional; not required for the core path
+
+## Linux / macOS / WSL: Install and configure
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install --upgrade HypergraphAgent
+
+# Create a starter .env in the current directory
+.venv/bin/python -m hyper_engine init
+```
+
+Open the generated .env in an editor and set the model gateway:
+
+```dotenv
+HYPER_LLM_BASE_URL=https://your-model-provider.example/v1
+HYPER_LLM_API_KEY=your-api-key
+HYPER_LLM_MODEL=your-model-name
+```
+
+- HYPER_LLM_BASE_URL is required for the Agent. HYPER_LLM_API_KEY can stay blank for a local gateway that does not require authentication.
+- For the default native mode, choose a model that supports function calling; otherwise use --mode text.
+- Keep the generated local defaults (HYPER_ENGINE_HOST=127.0.0.1, HYPER_ENGINE_PORT=21121, empty HYPER_ENGINE_API_KEY) for this quick start.
+- .env is read from the current directory or its closest parent. It persists across new terminals; do not commit it to Git.
+
+> **From source**
+> From a checkout: pip install -e ".[dev]". Optional: pip install "HypergraphAgent[torch]". HGNN operators use numpy/scipy and do not need torch. See the local development guide.
+
+## Linux / macOS / WSL: Start, demo, and Agent
+
+Run these commands in the same terminal:
+
+```bash
+# Start the engine in the background
+.venv/bin/python -m hyper_engine api >engine.log 2>&1 &
+ENGINE_PID=$!
+
+# Wait up to ~15 seconds for the engine to become healthy
+for i in {1..30}; do
+  if curl -fsS http://127.0.0.1:21121/health >/dev/null; then break; fi
+  sleep 0.5
+done
+curl -fsS http://127.0.0.1:21121/health
+
+# End-to-end demo (no LLM required; shipped inside the package)
+.venv/bin/python -m hyper_engine demo
+
+# Agent (reads the model settings from .env)
+.venv/bin/python -m agent_runtime "Load hypergraph-small and describe its communities"
+
+```
+
+- The & sends the engine to the background; ENGINE_PID stores its process ID. If health never succeeds, inspect engine.log.
+- Interactive Agent: .venv/bin/python -m agent_runtime; :reset clears memory, :quit exits.
+- The generated .env is used automatically; there is nothing to export in each new terminal.
+
+While the engine is running, open http://127.0.0.1:21121/docs. When finished, stop the background engine:
+
+```bash
+kill "$ENGINE_PID"
+```
+
+## Windows (PowerShell): Install and configure
+
+Open one PowerShell window in the directory where you want to keep .env and the demo data:
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install --upgrade HypergraphAgent
+
+# Create a starter .env in the current directory
+.\.venv\Scripts\python.exe -m hyper_engine init
+notepad .env
+```
+
+In .env, set the model gateway (same fields and guidance as the Unix flow):
+
+```dotenv
+HYPER_LLM_BASE_URL=https://your-model-provider.example/v1
+HYPER_LLM_API_KEY=your-api-key
+HYPER_LLM_MODEL=your-model-name
+```
+
+## Windows (PowerShell): Start, demo, and Agent
+
+```powershell
+# Start the engine as a hidden background process
+$python = (Resolve-Path ".\.venv\Scripts\python.exe").Path
+$engine = Start-Process -FilePath $python -ArgumentList "-m", "hyper_engine", "api" -PassThru -WindowStyle Hidden -RedirectStandardOutput "engine.log" -RedirectStandardError "engine.err"
+
+# Wait up to ~20 seconds for the engine to become healthy
+$health = $null
+for ($i = 0; $i -lt 40; $i++) {
+    try {
+        $health = Invoke-RestMethod -Uri "http://127.0.0.1:21121/health" -TimeoutSec 2
+        if ($health.status -eq "ok") { break }
+    } catch { }
+    Start-Sleep -Milliseconds 500
+}
+if ($health.status -ne "ok") { throw "Engine did not become ready; inspect engine.log and engine.err." }
+Invoke-RestMethod -Uri "http://127.0.0.1:21121/health"
+
+# End-to-end demo (no LLM required; shipped inside the package)
+& $python -m hyper_engine demo
+
+# Agent (reads the model settings from .env)
+& $python -m agent_runtime "Load hypergraph-small and describe its communities"
+
+```
+
+- Start-Process runs the engine in the background; $engine stores the process object. If it never becomes healthy, inspect engine.log and engine.err.
+- Interactive Agent: & $python -m agent_runtime; :reset / :quit as above.
+- The generated .env is used automatically; there are no $env:HYPER_* variables to re-enter in each window.
+
+While the engine is running, open http://127.0.0.1:21121/docs. When finished, stop with:
+
+```powershell
+Stop-Process -Id $engine.Id
+```
+
+## Optional repository scripts
+
+These scripts belong to the source repository and are not part of the pip-only quick start:
+
+| Script | Purpose |
+| --- | --- |
+| scripts/engine_repl.py | Call tools by name with JSON args; :tools / :info / :reset / :help / :quit |
+| scripts/case_demo.sh | Full curl walkthrough (on Windows needs WSL or Git Bash) |
+| scripts/demo_hyperagent.py | In-repo Python demo via EngineClient (prefer python -m hyper_engine demo from the package) |
+
+```bash
+python -m hyper_engine mcp
+# or: python -m mcp_service
+
+python -m agent_runtime
+# interactive; :reset clears memory, :quit exits
+python -m agent_runtime --mode text "…"
+
+```
+
+## Troubleshooting
+
+- 401: the engine has HYPER_ENGINE_API_KEY set but the client does not; EngineClient reads the same variable (including from .env).
+- Connection refused: HYPER_ENGINE_URL host/port must match the engine listener.
+- "requires a hypergraph": the session has no graph yet; call load_hypergraph or load_dataset first.
+- Unknown hyper_engine init / demo: upgrade the PyPI package, or confirm you installed a release that includes these commands.
+
+- [Full environment variable table](https://hypergraphagent.github.io/en/configuration/)
+
+---
+
+# Architecture
+
+agent_runtime and mcp_service each access the hypergraph engine over HTTP/EngineClient; the tool catalog is the single source of truth.
+
+## Layers
+
+hyper_engine owns data, algorithms, HGNN, and FastAPI. mcp_service dynamically registers the catalog as MCP tools (stdio) and forwards calls over EngineClient to engine HTTP. agent_runtime orchestrates an OpenAI-compatible model and a tool bridge, and also calls the engine over HTTP via EngineClient.
+
+```text
+agent_runtime  ──HTTP/EngineClient──▶  hyper_engine (+ hyper_ml)
+mcp_service     ──HTTP/EngineClient──▶  hyper_engine
+   (Agent CLI)       (MCP stdio)           (data + algorithms + ML)
+```
+
+## Tool-catalog SSOT
+
+hyper_engine/tool_catalog.py declares all 25 tools (name / description / inputSchema / category). HTTP dispatch, MCP registration, and agent tool declarations all read from it to avoid drift. tool_execution.py adds writes_session / requires_hypergraph; validate_catalog() checks the catalog against compute.TOOL_METHODS.
+
+## Request path
+
+```text
+Agent.run(query)
+  → gateway.complete(messages, tools)
+  → tool_call → ToolBridge → EngineClient
+  → POST /sessions/{sid}/tools/{name}
+  → catalog dispatch (session / service / compute)
+  → async jobs polled to a terminal state
+  → result fed back → final answer
+```
+
+For train_hypergraph_model, the service layer submits via job_manager and returns {async, job_id}; EngineClient wait_job polls to a terminal state, then metrics are fed back to the model.
+
+## Design boundaries
+
+- No separate frontend or BFF; this site is documentation, not a product workspace.
+- File storage by default; memory is session-scoped ConversationMemory.
+- The model gateway is a non-streaming OpenAI-compatible complete call.
+- No external graph DB / no hard Docker dependency; MCP needs httpx + mcp, the agent adds openai.
+
+## ADR summaries
+
+| ADR | Decision | Trade-off |
+| --- | --- | --- |
+| 0001 Incidence matrix | COO incidence matrix H is the sole in-memory form; the container is read-only | No edge direction or typed edges; richer relations use side arrays |
+| 0002 Tool-catalog SSOT | HTTP / MCP / Agent share tool_catalog.py | Spec and implementation must agree on names; validation catches mismatches at test time |
+| 0003 Local-first | No BFF or frontend; three packages + file/memory storage | No accounts, projects, quotas, or browser UI |
+
+## Key file index
+
+| Concern | Location |
+| --- | --- |
+| Hypergraph container / I/O | hyper_engine/hypergraph_data.py, io.py, codec.py |
+| Structure layer and compute dispatch | hypergraph_structure.py, compute.py |
+| Catalog and service | tool_catalog.py, service.py, app.py |
+| HGNN | hyper_ml/operators.py, model.py, trainer.py, infer.py |
+| MCP / Agent | mcp_service/bridge.py, client.py; agent_runtime/agent.py, tool_bridge.py |
+
+---
+
+# Agent runtime
+
+Orchestrate tool calls with an OpenAI-compatible model gateway; native and text protocols are supported.
+
+## Loop and protocols
+
+agent_runtime reads HYPER_LLM_* and HYPER_ENGINE_URL. Within a max-step loop it sends system prompts, memory, and the user question to the model; tool calls go through tool_bridge → EngineClient and results are fed back; otherwise it returns the final answer.
+
+- native: model function calling.
+- text: textual tool protocol when function calling is unavailable (--mode text or HYPER_AGENT_TOOL_MODE=text), with <tool_call> / <answer>.
+
+## Memory
+
+ConversationMemory keeps the conversation window for one run and may persist under HYPER_AGENT_MEMORY_ROOT. There is no long-term user profile or skills subsystem. In interactive mode, :reset clears memory and :quit exits.
+
+## How to run
+
+Prefer python -m hyper_engine init to create a .env in the current directory, then set HYPER_LLM_* (and HYPER_ENGINE_* as needed). The engine, demo, and Agent load that .env automatically—manual export is usually unnecessary.
+
+```bash
+# After .env is configured and the engine is running:
+python -m agent_runtime "Load hypergraph-small and describe its communities"
+python -m agent_runtime
+python -m agent_runtime --mode text "…"
+```
+
+> **Optional: temporary export**
+> Without a .env, you can temporarily set HYPER_LLM_BASE_URL, HYPER_LLM_API_KEY, HYPER_LLM_MODEL, and HYPER_ENGINE_URL=http://127.0.0.1:21121 in the current shell. See Quickstart for the full pip path.
+
+## Related environment variables
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| HYPER_AGENT_TOOL_MODE | native | native or text |
+| HYPER_AGENT_MAX_STEPS | 8 | Max loop steps per question |
+| HYPER_AGENT_USER_ID / SESSION_ID | agent / agent-default | Identity and session shared by one run |
+| HYPER_AGENT_TEMPERATURE | 0.2 | Model temperature |
+| HYPER_AGENT_REQUEST_TIMEOUT | 180 | Model request timeout in seconds |
+
+---
+
+# Hyper Engine
+
+Incidence-matrix data model, classic algorithms, sessions and async jobs, FastAPI service.
+
+## Data model
+
+HyperGraphData is the only in-memory representation: a COO incidence matrix plus optional arrays. The engine, algorithms, and HGNN all read this object. A hyperedge may hold any number of nodes; memberships are H of shape [num_nodes, num_hyperedges]: hyperedge_index[0] = node id, [1] = hyperedge id, shape [2, nnz]. hyperedge_ptr is an optional CSR-style offset per hyperedge; without it offsets are derived from hyperedge_index. The object is read-only; edits build a new HyperGraphData so algorithms see one consistent snapshot.
+
+## Field reference
+
+| Field | Shape / type | Meaning |
+| --- | --- | --- |
+| num_nodes / num_hyperedges | int | Size |
+| hyperedge_weight | [M] float | Hyperedge weights |
+| node_feat / hyperedge_feat | [N, *] / [M, *] float | Features |
+| node_text / hyperedge_text | list[str] | Names or text |
+| node_label / hyperedge_label | [N] or [N, C] | Labels |
+| train_mask / val_mask / test_mask | [N] bool | Node split masks |
+| id2node / id2hedge | {int: str} | Name maps |
+
+## Serialization
+
+Format follows the file extension: .json uses hypergraph_data.v1; any other extension is NPZ. v1 requires hyperedge_index; schema must equal hypergraph_data.v1 (may be omitted). Saves write schema, num_nodes, num_hyperedges, name, hyperedge_index, and every present optional field. NPZ stores arrays under the same field names, with metadata prefixed by an underscore (_schema, _num_nodes, _metadata_json, …).
+
+## Classic algorithms
+
+- Structure: node degree, hyperedge cardinality, s-connected components, isolated nodes, membership queries.
+- Transforms: clique expansion (edge weight = sum of shared hyperedge weights) and star expansion (node–hyperedge bipartite graph).
+- Centrality / community / path / similarity: degree/betweenness/closeness/eigenvector/PageRank on the clique-expanded graph; native hypergraph PageRank; Jaccard.
+
+## Sessions and jobs
+
+Each session holds the current hypergraph snapshot. Long-running training runs asynchronously via job_manager with status/progress in SQLite (WAL + cursor pagination); callers poll jobs and fetch progress increments with after_seq until a terminal state.
+
+---
+
+# Hypergraph tools
+
+25 tools in 9 groups; HTTP, MCP, and the agent share one catalog.
+
+## Groups at a glance
+
+| Group | Tools |
+| --- | --- |
+| data | load_hypergraph, clear_hypergraph, get_hypergraph_info |
+| structure | compute_node_degrees, compute_hyperedge_cardinalities, find_s_connected_components, get_hyperedge_members, get_node_hyperedges, find_isolated_nodes |
+| transform | to_clique_graph, to_star_graph |
+| centrality | compute_centrality, compute_hypergraph_pagerank |
+| community / path / similarity | detect_communities; shortest_path, average_shortest_path_length; hyperedge_similarity, node_similarity |
+| dataset / ml | list_datasets, load_dataset, list_builtin_datasets; train_hypergraph_model, infer_hypergraph_model, list_models, delete_model |
+
+> **Authoritative specs**
+> Full descriptions and JSON Schemas live in hyper_engine/tool_catalog.py; also available at /docs and GET /tools when the engine is running.
+
+## Execution layers
+
+| Layer | Count | Notes |
+| --- | --- | --- |
+| compute | 16 | TOOL_METHODS in hyper_engine/compute.py; read the current hypergraph only |
+| session | 4 | Handled by the service layer; may change the session graph (load / clear / load_dataset / list_datasets) |
+| service | 5 | Need a user id or submit an async job (train / infer / model management / list_builtin_datasets) |
+
+Parameters, defaults, and return shapes are in each catalog entry's inputSchema and description; GET /tools returns them.
+
+## Three channels
+
+- HTTP: POST /sessions/{sid}/tools/{name} with {"arguments": {...}}.
+- MCP: python -m hyper_engine mcp (stdio) with dynamic registration of every tool.
+- Agent: python -m agent_runtime ..., with the model selecting tools.
+
+## Tool purpose summary
+
+- data: load from hyperedge text / clear / size and density summary (get_hypergraph_info).
+- structure: degree and cardinality distributions, components sharing at least s hyperedges, membership queries, isolated nodes.
+- centrality: several scores on the clique-expanded graph, or native hypergraph PageRank over node–hyperedge walks.
+- community / path / similarity: Louvain and related community detection; shortest paths; Jaccard on member sets or incident-hyperedge sets.
+- dataset / ml: list and load datasets; async train, infer, list and delete model artifacts.
+
+## Example tool notes
+
+### Load dataset · load_dataset
+
+Load a built-in or registered dataset into the current session by dataset_id.
+
+- `dataset_id` (string, required): Dataset id, e.g. hypergraph-small
+- `scope` (string): Lookup scope
+
+Returns: Load status and a size summary of the hypergraph.
+
+
+### Train hypergraph model · train_hypergraph_model
+
+Train an HGNN-family model on the session hypergraph; long runs return as async jobs.
+
+- `model_type` (string): hgnn / hgcn / hnhn / unignn
+
+Returns: A job id, or metrics and model artifact info when finished.
+
+
+---
+
+# Hypergraph learning
+
+HGNN-family models in pure numpy/scipy, plus three built-in labeled datasets.
+
+## Models
+
+| Id | Propagation |
+| --- | --- |
+| hgnn | Symmetric normalized spectral convolution: Dv^-1/2 H W De^-1 H^T Dv^-1/2 |
+| hgcn | Random-walk style normalization: Dv^-1 H W De^-1 H^T |
+| hnhn | Two-stage node–hyperedge propagation with a nonlinearity between stages |
+| unignn | GCN-style propagation after clique expansion (A = H W H^T, self-loops added) |
+
+Names are registered in MODELS in hyper_ml/operators.py. No deep-learning framework is required.
+
+## Built-in datasets
+
+Datasets are controlled community hypergraphs (not downloaded Cora/Citeseer), defined in hyper_ml/datasets.py, with node labels and a 20%/20%/60% split. Names keep class counts and feature sizes for reference.
+
+| dataset_id | Size | Features / hedges per class / seed |
+| --- | --- | --- |
+| hypergraph-small | 3×20 = 60 nodes | 16 / 8 / 42 |
+| hypergraph-cora-mini | 5×40 = 200 nodes | 32 / 12 / 1 |
+| hypergraph-citeseer-mini | 6×40 = 240 nodes | 48 / 10 / 7 |
+
+## Training and inference
+
+train_hypergraph_model trains a node-classification model as an async job: it returns async=true and a job_id; the client polls to a terminal state. The hypergraph must have node_label; node_feat and train/val/test masks are optional. infer_hypergraph_model loads an artifact by model_id and returns predictions; with labels it also reports accuracy and macro-F1.
+
+| Parameter | Default |
+| --- | --- |
+| hidden | 16 |
+| layers | 2 |
+| dropout | 0.5 |
+| lr | 0.05 |
+| epochs | 200 |
+| weight_decay | 0.0005 |
+| patience | 60 |
+| seed | 42 |
+| save | true |
+
+## Implementation modules
+
+- hyper_ml/model.py: forward pass, loss, gradients, and Adam.
+- hyper_ml/trainer.py / infer.py: training and inference entry points.
+- hyper_ml/metrics.py: accuracy, macro-F1, confusion matrix, and classification report.
+- hyper_ml/artifact_store.py: saved model artifacts.
+
+---
+
+# API reference
+
+Engine HTTP conventions: auth, sessions, tool calls, and async jobs.
+
+## Authentication
+
+When HYPER_ENGINE_API_KEY is set, every route except /, /health, /docs, /docs/oauth2-redirect, and /openapi.json requires X-API-Key or Authorization: Bearer. A missing or wrong key returns 401; an empty value disables authentication. Identity may be sent as X-User-ID (default default).
+
+## Main endpoints
+
+**GET** `/health`
+
+**GET** `/tools`
+
+**POST** `/sessions/{session_id}`
+
+**POST** `/sessions/{session_id}/tools/{tool_name}`
+
+**GET** `/sessions/{session_id}/jobs/{job_id}`
+
+```bash
+curl -X POST http://127.0.0.1:21121/sessions/s1/tools/compute_node_degrees \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: <token>" \
+  -d '{"arguments": {"top_k": 5}}'
+```
+
+## Tool-call contract
+
+- Request body is {"arguments": {...}}; names and types follow each catalog inputSchema.
+- Compute failures usually return {"success": false, "error": "..."}; dispatch_compute also shapes exceptions that way.
+- When requires_hypergraph is true and the session has no graph, the call is blocked until data is loaded.
+
+## Async jobs
+
+After job_manager submits a long training run, the tool response includes async and job_id. Clients poll GET /sessions/{session_id}/jobs/{job_id} until a terminal state; after_seq fetches progress increments. EngineClient (used by MCP and the agent) wait_job automatically. Progress is stored in SQLite (WAL).
+
+> **MCP job timeout**
+> MCP outbound waits for async jobs default to HYPER_MCP_JOB_TIMEOUT=600 seconds.
+
+## Docs and health
+
+- GET /health: no auth; returns service name and session count among other fields.
+- GET /tools: returns the full tool catalog (API key required when auth is on).
+- GET /docs and /openapi.json: interactive docs and OpenAPI; exempt from auth by default.
+
+---
+
+# Configuration
+
+Common environment variables for the engine, agent, and MCP.
+
+## Engine
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| HYPERAGENT_DATA_ROOT | ./data | Root of all persisted data |
+| HYPER_ENGINE_HOST / PORT | 127.0.0.1 / 21121 | Engine HTTP listener |
+| HYPER_ENGINE_API_KEY | empty | Enables API key auth when set |
+| HYPER_ENGINE_URL | http://{host}:{port} | Engine address used by MCP and the agent |
+| HYPER_STORAGE_BACKEND | file | file or memory |
+
+## Agent
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| HYPER_LLM_BASE_URL / API_KEY / MODEL | — | OpenAI-compatible model gateway |
+| HYPER_AGENT_TOOL_MODE | native | native (function calling) or text |
+| HYPER_AGENT_MAX_STEPS | 8 | Maximum loop steps per question |
+| HYPER_AGENT_USER_ID / SESSION_ID | agent / agent-default | Identity and session for one run |
+| HYPER_AGENT_TEMPERATURE | 0.2 | Model temperature |
+| HYPER_AGENT_REQUEST_TIMEOUT | 180 | Model request timeout in seconds |
+| HYPER_AGENT_MEMORY_ROOT | {data}/agent_runtime/memory | Conversation memory on disk |
+
+## MCP
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| HYPER_MCP_USER_ID / SESSION_ID | mcp / … | Identity used by MCP outbound calls |
+| HYPER_MCP_JOB_TIMEOUT | 600 | Seconds to wait for async jobs over MCP |
+
+## Configuration template
+
+- pip / local quick start: run python -m hyper_engine init in your working directory to create a starter .env, then fill HYPER_LLM_* and engine variables from the tables above. The engine, demo, and Agent load .env from the current directory or its closest parent.
+- From a source checkout: you can also copy .env.example at the repository root (and deploy/.env.example) into a local .env by hand.
+- Do not commit a .env that contains secrets.
+
+---
+
+# Extending tools and operators
+
+Four steps to add a pure-compute tool, plus registering a new HGNN operator.
+
+## Adding a tool
+
+Tool specs live in hyper_engine/tool_catalog.py. Adding a pure-compute tool usually takes three edits, then validation. HTTP, MCP, and the agent pick up the new tool automatically.
+
+## 1. Implement in compute.py
+
+```python
+def my_tool(hg: HyperGraphData, args: dict) -> dict:
+    ...
+    return {"success": True, ...}
+
+TOOL_METHODS = {
+    ...
+    "my_tool": HyperCompute.my_tool,
+}
+```
+
+The method reads the current hypergraph and must not change session state or write to disk. Report failures as {"success": False, "error": "..."}; dispatch_compute turns exceptions into the same shape, but a specific message is more useful to the model.
+
+## 2. Add a spec in tool_catalog.py
+
+```python
+{
+    "name": "my_tool",
+    "description": "What it does.\n\nParameters:\n- foo (optional, default 10): ...\n\nReturns: ...",
+    "inputSchema": {
+        "type": "object",
+        "properties": {"foo": {"type": "integer", "default": 10}},
+        "required": [],
+    },
+    "category": "structure",
+}
+```
+
+description is what the model sees: include parameters, defaults, and the return shape. category groups the tool; existing groups are data, structure, transform, centrality, community, path, similarity, dataset, and ml.
+
+## 3. Declare resources in tool_execution.py
+
+```python
+"my_tool": {"writes_session": False, "requires_hypergraph": True},
+```
+
+requires_hypergraph blocks the call when the session has no graph; writes_session marks tools that modify session state. A tool without an entry falls back to a conservative barrier, which works but may block concurrent execution.
+
+## 4. Verify
+
+```bash
+python -c "from hyper_engine.tool_execution import validate_catalog; print(validate_catalog())"
+```
+
+An empty list means the catalog and TOOL_METHODS agree. After restarting the engine, GET /tools lists the new tool and calls go to POST /sessions/{sid}/tools/my_tool. MCP registration and the agent's tool list follow automatically.
+
+## Session- and service-layer tools
+
+- Session-layer tools (load_hypergraph, clear_hypergraph, load_dataset, list_datasets) are handled by the service layer and are not in TOOL_METHODS.
+- Service-layer tools (train_hypergraph_model, infer_hypergraph_model, list_models, delete_model, list_builtin_datasets) need a user id or an async job.
+- Both sets are defined in tool_execution.py; follow the matching branch in service.py.
+
+## Adding an HGNN operator
+
+Add a branch in hyper_ml/operators.py and register the name in MODELS. train_hypergraph_model then accepts it as the model argument.
+
+- [Existing models and training defaults](https://hypergraphagent.github.io/en/hypergraph-ml/)
+- [Tool catalog and execution layers](https://hypergraphagent.github.io/en/tools/)
+
+---
+
+# Deployment
+
+When exposing the engine, bind carefully, require an API key, and sit behind an HTTPS reverse proxy.
+
+## Public listen
+
+```bash
+export HYPER_ENGINE_API_KEY=$(openssl rand -hex 32)
+bash scripts/serve_public.sh
+
+# equivalent:
+# HYPER_ENGINE_HOST=0.0.0.0 HYPER_ENGINE_API_KEY=<token> python -m hyper_engine api
+```
+
+> **TLS**
+> The engine does not terminate TLS. Use a Caddy/Nginx reverse proxy across the public internet, or a cloudflared/ngrok tunnel. Do not expose port 21121 directly. Details: docs/guides/DEPLOYMENT.md.
+
+## Reverse-proxy examples
+
+```caddyfile
+hyper.example.com {
+    reverse_proxy 127.0.0.1:21121
+}
+```
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name hyper.example.com;
+    ssl_certificate     /etc/ssl/hyper.crt;
+    ssl_certificate_key /etc/ssl/hyper.key;
+    location / {
+        proxy_pass http://127.0.0.1:21121;
+        proxy_set_header Host $host;
+        proxy_read_timeout 600s;   # training can run long
+    }
+}
+```
+
+Without a public IP: cloudflared tunnel --url http://127.0.0.1:21121 or ngrok http 21121.
+
+## Deploy artifacts
+
+- deploy/Dockerfile and docker-compose.yml
+- deploy/hyperagent-engine.service (systemd)
+- scripts/serve_public.sh
+
+```bash
+cp deploy/.env.example deploy/.env     # set HYPER_ENGINE_API_KEY
+docker compose -f deploy/docker-compose.yml up -d --build
+docker compose -f deploy/docker-compose.yml logs -f
+```
+
+The container runs as uid 10001 with a read-only root filesystem, all capabilities dropped, and no-new-privileges. Data lives in the /data volume; the healthcheck hits /health; the port is published on 127.0.0.1 unless HYPER_ENGINE_BIND is changed.
+
+## systemd and backups
+
+deploy/hyperagent-engine.service documents installation in its header: create the hyperagent user, install under /opt/HypergraphAgent with a venv, write /etc/hyperagent/engine.env (mode 600), and enable the unit. Data is in /var/lib/hyperagent (StateDirectory).
+
+- Persistent data under HYPERAGENT_DATA_ROOT (/data in the container): datasets, model artifacts, and progress.sqlite3.
+- progress.sqlite3 uses WAL: stop the service, or copy the -wal and -shm files together with it.
+
+## Production notes
+
+- The token is a password: never commit it or bake it into an image.
+- Rate limits and IP allow-lists belong on the reverse proxy.
+- One API key covers every tool; there is no per-user auth or quota.
+- /health is exempt from authentication by design.
+
+---
+
+# Documentation changelog
+
+Version notes for this documentation site.
+
+## 2026-12-29
+
+- Docs site is now hosted on GitHub Pages: https://hypergraphagent.github.io
+
+## 2026-12-28
+
+- Quickstart now follows the MultiOS pip path: venv, hyper_engine init / automatic .env loading, one-terminal background engine, and packaged hyper_engine demo—including Windows PowerShell.
+- Agent runtime and Configuration pages now prefer .env via init; export is documented as optional.
+- Docs site published on Cloudflare Workers: https://hyperagent-docs.hyperagentdocs.workers.dev
+
+## 2026-12-23 (thicken)
+
+- Thickened existing pages with field tables, execution layers, ADR summaries, training defaults, troubleshooting, more endpoints, and deployment detail—sourced only from repository docs/.
+- Added reference pages: configuration (engine/agent/MCP env vars) and extending (ADD_A_TOOL four steps + HGNN operator).
+- Overview start-here cards now link configuration and extending; architecture describes agent_runtime and mcp_service each reaching the engine via HTTP/EngineClient.
+
+## 2026-12-23
+
+- Initial focused documentation site (EN/ZH covers and core pages): overview, quickstart, architecture, agent-runtime, hyper-engine, tools, hypergraph-ml, api, deployment.
+- Aligned with repository v0.1.0: local-first, 25 tools; agent_runtime and mcp_service reach the engine over HTTP.
